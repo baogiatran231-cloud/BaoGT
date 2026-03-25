@@ -1,149 +1,129 @@
 ﻿using System.Collections;
 using UnityEngine;
-using TMPro;
 using UnityEngine.UI;
+using TMPro;
 
 public class IntroCutscene : MonoBehaviour
 {
-    [Header("Player")]
+    [Header("=== Cài Đặt Player ===")]
     public Transform player;
-    public PlayerMovement playerMovement;
+    public MonoBehaviour playerMovement; // Dùng MonoBehaviour để khóa di chuyển (hoặc đổi thành tên script PlayerMovement của bác)
     public float autoWalkSpeed = 2f;
     public float walkTime = 3f;
 
-    [Header("Dialogue UI")]
+    [Header("=== Cài Đặt Dialogue UI ===")]
     public GameObject dialoguePanel;
     public TextMeshProUGUI dialogueText;
     public float typeSpeed = 0.04f;
+    [TextArea(3, 5)]
+    public string[] introLines; // Kho chứa lời thoại lúc mở đầu
 
-    [Header("Guide UI")]
+    [Header("=== Cài Đặt Guide UI ===")]
     public GameObject guidePanel;
-    public Image blackScreen;
+    public Image blackScreen; // Màn hình đen mờ (nếu có)
 
-    [Header("NPCs Setup")]
+    [Header("=== Cài Đặt NPCs Setup ===")]
     public GameObject[] npcs;
     public Transform[] npcSpawnPoints;
     public GameObject[] exclamationMarks;
-    public float npcFollowSpeedRatio = 0.7f;
 
-    [Header("Scene Transition")]
-    public string nextMapName = "Map01";
-    public GameObject teleportTrigger;
+    // Các biến cờ hiệu nội bộ
+    private bool isTyping = false;
+    private bool waitingForInput = false;
 
-    bool canStartChasing = false;
-    bool isCutsceneEnding = false;
-    string playerName;
-
-    void Start()
+    private void Start()
     {
-        playerName = PlayerPrefs.GetString("PlayerName", "Người chơi");
-
-        // Ẩn hết từ đầu
-        if (dialoguePanel != null) dialoguePanel.SetActive(false);
-        if (guidePanel != null) guidePanel.SetActive(false);
-        if (blackScreen != null) blackScreen.gameObject.SetActive(false);
-        if (teleportTrigger != null) teleportTrigger.SetActive(false);
-
-        foreach (var mark in exclamationMarks) mark.SetActive(false);
-        if (playerMovement != null) playerMovement.enabled = false;
-
-        StartCoroutine(PlayIntroSequence());
+        // Vừa load Scene là tự động chạy Intro luôn
+        StartCoroutine(PlayIntroRoutine());
     }
 
-    IEnumerator PlayIntroSequence()
+    private IEnumerator PlayIntroRoutine()
     {
-        // 1. VỪA ĐI VỪA HIỆN THOẠI
-        if (dialoguePanel != null) dialoguePanel.SetActive(true);
-
-        // Chạy TypeText mà KHÔNG dùng yield return để nó không bắt chờ
-        StartCoroutine(TypeText("Sau khi kết thúc hành trình 12 năm học...\n" + playerName + " đã chọn FPT..."));
-
-        // Nhân vật bắt đầu đi bộ ngay lập tức
-        float timer = 0f;
+        // 1. Tước quyền điều khiển của Player và giấu UI đi
+        if (playerMovement != null) playerMovement.enabled = false;
+        if (dialoguePanel != null) dialoguePanel.SetActive(false);
+        if (guidePanel != null) guidePanel.SetActive(false);
+        if (blackScreen != null) blackScreen.gameObject.SetActive(true); // Bật màn đen (tùy chọn)
+        
+        // 2. Bắt Player tự động đi bộ (giả sử đi lên trên)
+        float timer = 0;
         while (timer < walkTime)
         {
-            player.Translate(Vector2.up * autoWalkSpeed * Time.deltaTime);
+            if (player != null)
+            {
+                // Cho player tiến lên phía trên (Vector2.up). Nếu muốn đi ngang thì đổi thành Vector2.right
+                player.Translate(Vector2.up * autoWalkSpeed * Time.deltaTime);
+            }
             timer += Time.deltaTime;
             yield return null;
         }
 
-        // 2. Xuất hiện NPC và dấu chấm than
-        for (int i = 0; i < npcs.Length; i++)
-        {
-            if (npcs[i] != null)
-            {
-                npcs[i].transform.position = npcSpawnPoints[i].position;
-                npcs[i].SetActive(true);
-                if (exclamationMarks.Length > i) exclamationMarks[i].SetActive(true);
-            }
-        }
-
-        yield return new WaitForSeconds(1.0f);
-
-        // 3. HIỆN HƯỚNG DẪN
-        if (blackScreen != null) blackScreen.gameObject.SetActive(true);
-        if (guidePanel != null) guidePanel.SetActive(true);
-        if (dialoguePanel != null) dialoguePanel.SetActive(false);
-
-        // Đợi ấn Z
-        yield return new WaitUntil(() => Input.GetKeyDown(KeyCode.Z));
-
-        // 4. BIẾN MẤT NGAY LẬP TỨC KHI ẤN Z
+        // 3. Tắt màn hình đen mờ (nếu có)
         if (blackScreen != null) blackScreen.gameObject.SetActive(false);
-        if (guidePanel != null) guidePanel.SetActive(false);
 
-        // Trả quyền điều khiển và hiện Trigger
-        if (teleportTrigger != null) teleportTrigger.SetActive(true);
-        if (playerMovement != null) playerMovement.enabled = true;
-
-        yield return new WaitForSeconds(0.1f); // Nghỉ một chút để tránh dính phím
-        canStartChasing = true;
-    }
-
-    void Update()
-    {
-        if (canStartChasing && !isCutsceneEnding)
+        // 4. Hiện bảng Hội thoại (Dialogue)
+        if (dialoguePanel != null && introLines != null && introLines.Length > 0)
         {
-            MoveNPCsTowardsPlayer();
-        }
-    }
-
-    void MoveNPCsTowardsPlayer()
-    {
-        float speed = autoWalkSpeed * npcFollowSpeedRatio;
-        foreach (GameObject npc in npcs)
-        {
-            if (npc != null)
+            dialoguePanel.SetActive(true);
+            
+            for (int i = 0; i < introLines.Length; i++)
             {
-                npc.transform.position = Vector2.MoveTowards(npc.transform.position, player.position, speed * Time.deltaTime);
-                if (Vector2.Distance(npc.transform.position, player.position) < 0.5f)
+                // Chạy hiệu ứng gõ chữ
+                yield return StartCoroutine(TypeText(introLines[i]));
+                
+                // Đợi người chơi bấm phím Space, Enter hoặc Click chuột để qua câu
+                waitingForInput = true;
+                while (waitingForInput)
                 {
-                    StartCoroutine(TriggerXeOmDialogue());
+                    if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))
+                    {
+                        waitingForInput = false;
+                    }
+                    yield return null;
                 }
             }
+            dialoguePanel.SetActive(false); // Nói xong thì cất bảng UI đi
         }
+
+        // 5. Hiện bảng Hướng Dẫn (Guide UI)
+        if (guidePanel != null)
+        {
+            guidePanel.SetActive(true);
+            
+            yield return new WaitForSeconds(0.5f); // Đợi nửa giây cho đỡ bị bấm lố
+            
+            // Đợi người chơi đọc xong Hướng dẫn và bấm phím để tắt
+            waitingForInput = true;
+            while (waitingForInput)
+            {
+                if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))
+                {
+                    waitingForInput = false;
+                }
+                yield return null;
+            }
+            guidePanel.SetActive(false);
+        }
+
+        // 6. Kết thúc Intro -> Trả lại quyền điều khiển cho Player
+        if (playerMovement != null) playerMovement.enabled = true;
+        
+        // Dọn dẹp: Hủy luôn cái cục Intro này để nó không bị lặp lại nữa
+        Destroy(gameObject); 
     }
 
-    IEnumerator TriggerXeOmDialogue()
-    {
-        isCutsceneEnding = true;
-        canStartChasing = false;
-        if (playerMovement != null) playerMovement.enabled = false;
-
-        if (dialoguePanel != null) dialoguePanel.SetActive(true);
-        yield return StartCoroutine(TypeText("Chú xe ôm: Cháu mới dưới quê lên đúng k? Chùm khu này đây, lên xe chú chở lấy rẻ 200k thôi!"));
-
-        yield return new WaitForSeconds(2f);
-        UnityEngine.SceneManagement.SceneManager.LoadScene(nextMapName);
-    }
-
-    IEnumerator TypeText(string text)
+    // Hàm tạo hiệu ứng gõ chữ lạch cạch
+    private IEnumerator TypeText(string line)
     {
         dialogueText.text = "";
-        foreach (char c in text)
+        isTyping = true;
+        
+        foreach (char c in line.ToCharArray())
         {
             dialogueText.text += c;
             yield return new WaitForSeconds(typeSpeed);
         }
+        
+        isTyping = false;
     }
 }
